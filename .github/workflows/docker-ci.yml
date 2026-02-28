@@ -1,0 +1,47 @@
+name: Docker CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - profile: python
+            service: app-python
+            dockerfile: Dockerfile.python
+            test_cmd: "pytest -q"
+          - profile: node
+            service: app-node
+            dockerfile: Dockerfile.node
+            test_cmd: "npm test"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          push: false
+          tags: mdr:${{ github.sha }}
+
+      - name: Compose build
+        run: |
+          cp -n .env.example .env || true
+          docker compose --profile ${{ matrix.profile }} build
+
+      - name: Run tests in container
+        run: |
+          docker compose --profile ${{ matrix.profile }} run --rm ${{ matrix.service }} ${{ matrix.test_cmd }}

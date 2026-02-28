@@ -1,0 +1,65 @@
+name: mdr
+
+services:
+  # Choose ONE of the following app services by enabling a profile:
+  #   docker compose --profile python up --build
+  #   docker compose --profile node   up --build
+
+  app-python:
+    profiles: ["python"]
+    build:
+      context: .
+      dockerfile: Dockerfile.python
+    env_file: .env
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["/bin/sh", "-lc", "./scripts/start-python.sh"]
+
+  app-node:
+    profiles: ["node"]
+    build:
+      context: .
+      dockerfile: Dockerfile.node
+    env_file: .env
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["/bin/sh", "-lc", "./scripts/start-node.sh"]
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: mdr
+      POSTGRES_USER: mdr
+      POSTGRES_PASSWORD: mdr
+    ports:
+      - "5432:5432"
+    volumes:
+      - db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mdr -d mdr"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db_data:

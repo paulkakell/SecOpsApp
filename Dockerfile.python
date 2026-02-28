@@ -1,0 +1,59 @@
+# syntax=docker/dockerfile:1.7
+
+ARG PYTHON_VERSION=3.12
+
+FROM python:${PYTHON_VERSION}-slim AS builder
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_NO_CACHE_DIR=1
+
+WORKDIR /app
+
+# Build deps (only in builder)
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+       build-essential \
+  && rm -rf /var/lib/apt/lists/*
+
+# Dependency install (edit to match your dependency manager)
+COPY requirements.txt ./requirements.txt
+RUN pip install --prefix=/install -r requirements.txt
+
+
+FROM python:${PYTHON_VERSION}-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+WORKDIR /app
+
+# Runtime deps
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+       curl ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+# Non-root user
+RUN useradd -m -u 10001 appuser
+
+# Copy Python deps from builder
+COPY --from=builder /install /usr/local
+
+# Copy app
+COPY . .
+
+# Ensure scripts are executable
+RUN chmod +x ./scripts/*.sh
+
+USER appuser
+
+EXPOSE 8080
+
+# Expect a /health endpoint on port 8080; adjust if your app differs.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
+  CMD curl -fsS http://localhost:8080/health || exit 1
+
+ENTRYPOINT ["./scripts/entrypoint.sh"]
+CMD ["./scripts/start-python.sh"]

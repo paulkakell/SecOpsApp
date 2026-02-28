@@ -1,0 +1,51 @@
+# syntax=docker/dockerfile:1.7
+
+ARG NODE_VERSION=20
+
+FROM node:${NODE_VERSION}-alpine AS deps
+
+WORKDIR /app
+
+# Install dependencies based on lockfile presence.
+COPY package.json ./
+COPY package-lock.json* pnpm-lock.yaml* yarn.lock* ./
+
+RUN set -eux; \
+  if [ -f package-lock.json ]; then \
+    npm ci; \
+  elif [ -f pnpm-lock.yaml ]; then \
+    corepack enable && pnpm i --frozen-lockfile; \
+  elif [ -f yarn.lock ]; then \
+    corepack enable && yarn install --frozen-lockfile; \
+  else \
+    npm install; \
+  fi
+
+
+FROM node:${NODE_VERSION}-alpine AS runtime
+
+WORKDIR /app
+
+RUN apk add --no-cache curl ca-certificates
+
+# Non-root user
+RUN addgroup -g 10001 app && adduser -D -u 10001 -G app app
+
+# Copy deps
+COPY --from=deps /app/node_modules ./node_modules
+
+# Copy app
+COPY . .
+
+RUN chmod +x ./scripts/*.sh
+
+USER app
+
+EXPOSE 8080
+
+# Expect a /health endpoint on port 8080; adjust if your app differs.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=20s --retries=3 \
+  CMD curl -fsS http://localhost:8080/health || exit 1
+
+ENTRYPOINT ["./scripts/entrypoint.sh"]
+CMD ["./scripts/start-node.sh"]
